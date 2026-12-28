@@ -125,6 +125,12 @@ All application data is stored locally under `~/.zati-khoji/`:
 
 ---
 
+## Development Note
+
+Zati Khoji was designed, directed, and tested on real local files by a backend engineer exploring desktop UI and on-device ONNX inference, with **Google Antigravity** used extensively as an AI implementation partner. Feedback, bug reports, code reviews, and pull requests are very welcome!
+
+---
+
 ## License
 
 Zati Khoji is licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) for details.
