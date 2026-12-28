@@ -1,0 +1,78 @@
+Zati Khoji — Third-Party Software & Model Notices
+=================================================
+
+Zati Khoji is licensed under the Apache License, Version 2.0 (see LICENSE).
+This product includes or interacts with the following third-party open-source
+components, each governed by its respective license:
+
+-------------------------------------------------------------------------------
+1. OpenJFX (JavaFX Controls & FXML)
+   Website: https://openjfx.io/
+   License: GNU General Public License, version 2, with the Classpath Exception
+   Notes:   Permits linking and distribution with Apache 2.0 applications under
+            the Classpath Exception.
+
+2. Apache Lucene (lucene-core, lucene-analysis-common, lucene-queryparser)
+   Website: https://lucene.apache.org/
+   License: Apache License, Version 2.0
+
+3. LangChain4j (langchain4j, langchain4j-core, langchain4j-embeddings,
+   langchain4j-document-parser-apache-tika)
+   Website: https://github.com/langchain4j/langchain4j
+   License: Apache License, Version 2.0
+
+4. Apache Tika, Apache PDFBox, Apache POI
+   Website: https://tika.apache.org/ | https://pdfbox.apache.org/ | https://poi.apache.org/
+   License: Apache License, Version 2.0
+
+5. Microsoft ONNX Runtime
+   Website: https://onnxruntime.ai/
+   License: MIT License
+
+6. Deep Java Library (DJL) & HuggingFace Tokenizers Binding
+   Website: https://djl.ai/
+   License: Apache License, Version 2.0
+
+7. TwelveMonkeys ImageIO (imageio-webp, imageio-tiff)
+   Website: https://github.com/haraldk/TwelveMonkeys
+   License: BSD 3-Clause License
+
+8. SLF4J (Simple Logging Facade for Java)
+   Website: https://www.slf4j.org/
+   License: MIT License
+
+9. JUnit 5 (Test Scope Only — not bundled in application distributions)
+   Website: https://junit.org/junit5/
+   License: Eclipse Public License 2.0 (EPL-2.0)
+
+-------------------------------------------------------------------------------
+AI Model Weights (Downloaded Locally — Not Committed to Repository)
+-------------------------------------------------------------------------------
+
+10. Google EmbeddingGemma 2 (google/embeddinggemma-2) &
+    ONNX Export (onnx-community/embeddinggemma-2-ONNX)
+    Website: https://huggingface.co/google/embeddinggemma-2
+             https://huggingface.co/onnx-community/embeddinggemma-2-ONNX
+    License: Apache License, Version 2.0
+
+-------------------------------------------------------------------------------
+External / Optional Tools & Bundled Runtime Notes
+-------------------------------------------------------------------------------
+
+11. FFmpeg (Optional External CLI Subprocess)
+    Website: https://ffmpeg.org/
+    License: GNU Lesser General Public License (LGPL) v2.1+ or GPL v2+
+             (depending on the build installed by the user).
+    Notes:   Zati Khoji invokes FFmpeg strictly as an independent external
+             command-line process for audio/video decoding and does not link
+             against FFmpeg libraries or redistribute FFmpeg binaries in this
+             source repository. If an installer downloads FFmpeg from an
+             upstream distributor, it remains governed by FFmpeg's own license.
+             Never redistribute "--enable-nonfree" FFmpeg builds.
+
+12. OpenJDK Runtime (When Packaged via jpackage)
+    License: GNU General Public License, version 2, with the Classpath Exception
+             (e.g., Eclipse Temurin / Adoptium OpenJDK).
+    Notes:   Official binary installers MUST be built using an open-source
+             OpenJDK distribution (such as Eclipse Temurin) rather than a
+             commercially restricted JDK build.
