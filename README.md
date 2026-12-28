@@ -71,6 +71,23 @@ Most desktop search tools only match exact filenames or keywords, while cloud AI
 
 ---
 
+## System Requirements
+
+### Hardware
+| Component | Minimum | Recommended |
+|---|---|---|
+| **CPU** | 64-bit (x86_64) dual-core CPU *(no GPU required)* | Quad-core CPU (Intel i5 / Ryzen 5 or better) for faster indexing |
+| **RAM** | **4 GB** (Text search; idle RAM ~60–80 MB via auto-offloading) | **8 GB+** (Full Multimodal: Text + Vision + Audio) |
+| **Disk Space** | **~500 MB** (App + Text model) | **~1 GB+** (App + full Multimodal models ~480 MB + Lucene index) |
+
+### Software
+- **OS:** Windows 10 / 11 (64-bit) for the prebuilt release; macOS 12+ and Linux (64-bit) supported when running from source.
+- **Java:** **Not required** for the standalone Windows release (bundles an Eclipse Temurin OpenJDK runtime). **JDK 21+** is only needed when building from source.
+- **FFmpeg (Optional):** Only needed for compressed audio (`.mp3`, `.m4a`, `.ogg`, `.flac`) and video (`.mp4`, `.mkv`, `.mov`, `.webm`). Documents, PDFs, emails, images, and `.wav` files work without it.
+- **Internet:** Only needed once during first-run setup to download the EmbeddingGemma 2 ONNX models; **100% offline** afterward.
+
+---
+
 ## Getting Started (From Source)
 
 ### Prerequisites
