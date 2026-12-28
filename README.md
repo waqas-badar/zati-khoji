@@ -11,6 +11,20 @@
 
 ---
 
+## Demo
+
+### 1. Multimodal Semantic Search (Offline)
+<p align="center">
+  <img src="docs/demo-search.gif" alt="Zati Khoji Multimodal Search Demo" width="840" />
+</p>
+
+### 2. Setup Wizard & Live Incremental Indexing
+<p align="center">
+  <img src="docs/demo-setup-indexing.gif" alt="Zati Khoji Setup and Indexing Demo" width="840" />
+</p>
+
+---
+
 ## Why Zati Khoji?
 
 Most desktop search tools only match exact filenames or keywords, while cloud AI tools require uploading your personal files to external servers. **Zati Khoji** runs an on-device multimodal embedding model (**Google EmbeddingGemma 2**, Apache 2.0) and **Apache Lucene** completely inside your machine:
