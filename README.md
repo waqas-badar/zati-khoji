@@ -17,7 +17,7 @@ Most desktop search tools only match exact filenames or keywords, while cloud AI
 
 - **100% Local & Private:** Your files, index, and queries never leave your computer. No accounts, no telemetry, no cloud APIs.
 - **Multimodal Understanding:** Search across **Text, Images, Scanned PDFs, Audio, and Video** using natural language — all mapped into a single unified 512-dimensional vector space.
-- **100+ Languages & Cross-Lingual Search:** Powered by EmbeddingGemma 2 and a custom multilingual Lucene analyzer (supports English, Urdu, Arabic, Hindi, European, and CJK scripts, including searching in one language to find documents in another).
+- **Multilingual & Cross-Lingual Search:** Powered by EmbeddingGemma 2 and a custom multilingual Lucene analyzer (supports English, Urdu, Arabic, Hindi, European, and CJK scripts, including searching in one language to find documents in another).
 - **Memory-Friendly Idle Offloading:** Native ONNX encoders are loaded lazily and automatically unloaded when idle (5 minutes for Text, 60 seconds for Vision and Audio) with thread-safe active-inference guards.
 - **Fast Incremental Indexing:** Uses `(fileSize, lastModifiedMillis)` fast-path checks and streaming SHA-256 hashing so unchanged files are skipped instantly and deleted files are pruned automatically.
 
@@ -39,8 +39,8 @@ Most desktop search tools only match exact filenames or keywords, while cloud AI
 
 ## Key Features
 
-- **Search Modes:** `SEMANTIC` (default), `HYBRID` (BM25 + Vector fused with Reciprocal Rank Fusion), and `KEYWORD` (BM25 with safe special-character escaping and boosted filename search).
-- **Clean Grouped Results:** Results are grouped per file with a **percentage relevance badge**, match count, expandable inline matches, **Open File**, and **Reveal in Folder** (Windows / macOS / Linux).
+- **Search Modes:** `SEMANTIC` (default), `HYBRID`, and `KEYWORD`.
+- **Clean Grouped Results:** Results are grouped per file with a **percentage relevance badge**, match count, expandable inline matches, **Open File**, and **Reveal in Folder**.
 - **Date Filtering:** Filter by `Any time`, `Last 24 hours`, `Last 7 days`, `Last 30 days`, or `Last year` across all search modes.
 - **Live Per-Folder & Per-File Progress:** Track scanning, indexing, skipped counts, and cancel cleanly at any time.
 
@@ -50,7 +50,7 @@ Most desktop search tools only match exact filenames or keywords, while cloud AI
 
 - **Java 21** & **Maven** (with included Maven Wrapper `mvnw` / `mvnw.cmd`)
 - **JavaFX 21** (`javafx-controls`, `javafx-fxml`)
-- **Apache Lucene 10** (BM25 full-text + HNSW cosine KNN vector search + `MultilingualAnalyzer`)
+- **Apache Lucene 10** 
 - **ONNX Runtime** & **DJL HuggingFace Tokenizers** (in-process inference for **Google EmbeddingGemma 2**, Matryoshka 512d)
 - **Apache PDFBox 3**, **Apache POI 5**, **Apache Tika 3**, **TwelveMonkeys ImageIO** (WebP & TIFF)
 - **FFmpeg** (external CLI for non-WAV audio & video decoding; `.wav` decodes natively in pure Java)
@@ -62,7 +62,7 @@ Most desktop search tools only match exact filenames or keywords, while cloud AI
 ### Prerequisites
 - **JDK 21+** (for packaging/distribution, use an open-source OpenJDK build such as **Eclipse Temurin**)
 - **FFmpeg** on `PATH` (optional — required only for `.mp3`/`.m4a`/`.ogg`/`.flac` and video files; `.wav` works without it)
-- **EmbeddingGemma 2 ONNX files** (Apache 2.0) placed in `~/.zati-khoji/models/embeddinggemma-2/`:
+- **EmbeddingGemma 2 ONNX files** (Apache 2.0) — automatically downloaded via the built-in **Setup** wizard on first launch, or placed manually in `~/.zati-khoji/models/embeddinggemma-2/`:
   - Required (Text): `model_q4.onnx` + `model_q4.onnx_data` (or `model_q8.onnx`) and `tokenizer.json`
   - Optional (Images & Video): `vision_encoder_q4.onnx` + `vision_encoder_q4.onnx_data`
   - Optional (Audio & Video speech): `audio_encoder_q4.onnx` + `audio_encoder_q4.onnx_data`
