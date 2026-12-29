@@ -14,6 +14,7 @@ import com.zatikhoji.core.search.SearchMode;
 import com.zatikhoji.core.search.SearchResult;
 import com.zatikhoji.core.setup.FfmpegDiagnostics;
 import com.zatikhoji.core.setup.ModelRegistry;
+import com.zatikhoji.core.setup.UpdateCheckService;
 import com.zatikhoji.util.DesktopFileHelper;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -104,6 +105,7 @@ public class MainView extends BorderPane {
 
     private final Label statusLabel = new Label("Loading offline embedding model...");
     private final Label modelBadgeLabel = new Label("embeddinggemma-2 \u2022 Offline");
+    private final Button updateBadgeButton = new Button("Update Available");
     private final Button setupButton = new Button("Setup");
     private final ProgressBar progressBar = new ProgressBar(ProgressBar.INDETERMINATE_PROGRESS);
 
@@ -189,6 +191,10 @@ public class MainView extends BorderPane {
                     refreshEmptyState(null);
                     updateControlsEnabledState();
                 });
+
+                if (stateStore.isCheckUpdatesOnStartup()) {
+                    checkForUpdatesSilentlyAsync();
+                }
             } catch (Exception e) {
                 LOGGER.error("Failed to initialize Zati Khoji engine", e);
                 Platform.runLater(() -> {
@@ -359,11 +365,16 @@ public class MainView extends BorderPane {
 
         modelBadgeLabel.getStyleClass().add("model-badge");
 
+        updateBadgeButton.getStyleClass().add("update-available-button");
+        updateBadgeButton.setVisible(false);
+        updateBadgeButton.setManaged(false);
+        updateBadgeButton.setTooltip(new Tooltip("A newer version of Zati-Khoji is available on GitHub"));
+
         setupButton.getStyleClass().add("status-action-button");
-        setupButton.setTooltip(new Tooltip("Download AI models & verify FFmpeg compatibility"));
+        setupButton.setTooltip(new Tooltip("Download AI models, verify FFmpeg & check for updates"));
         setupButton.setOnAction(e -> openSetupDialog());
 
-        HBox statusBar = new HBox(10, statusLabel, progressBar, spacer, modelBadgeLabel, setupButton);
+        HBox statusBar = new HBox(10, statusLabel, progressBar, spacer, updateBadgeButton, modelBadgeLabel, setupButton);
         statusBar.setAlignment(Pos.CENTER_LEFT);
         statusBar.getStyleClass().add("status-bar");
         return statusBar;
@@ -371,8 +382,31 @@ public class MainView extends BorderPane {
 
     private void openSetupDialog() {
         Window owner = getScene() != null ? getScene().getWindow() : null;
-        SetupDialog dialog = new SetupDialog(owner, stateStore.getModelsDir(), this::reinitializeAfterSetup);
+        SetupDialog dialog = new SetupDialog(owner, stateStore, this::reinitializeAfterSetup);
         dialog.show();
+    }
+
+    private void checkForUpdatesSilentlyAsync() {
+        Thread t = new Thread(() -> {
+            UpdateCheckService service = new UpdateCheckService();
+            UpdateCheckService.UpdateCheckResult result = service.checkForUpdates();
+            if (result.status() == UpdateCheckService.Status.UPDATE_AVAILABLE) {
+                Platform.runLater(() -> {
+                    updateBadgeButton.setText("Update v" + result.latestVersion() + " available");
+                    updateBadgeButton.setOnAction(e -> {
+                        try {
+                            DesktopFileHelper.openUrl(result.releaseUrl());
+                        } catch (IOException ex) {
+                            showError("Open Browser", "Could not open release page:\n" + result.releaseUrl());
+                        }
+                    });
+                    updateBadgeButton.setVisible(true);
+                    updateBadgeButton.setManaged(true);
+                });
+            }
+        }, "zati-khoji-update-check");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void reinitializeAfterSetup() {

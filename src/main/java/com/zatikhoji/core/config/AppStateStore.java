@@ -3,6 +3,8 @@ package com.zatikhoji.core.config;
 import com.zatikhoji.core.embedding.EmbeddingGemma2Service;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,11 +12,13 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 
 /**
  * Persists Zati Khoji application state under {@code ~/.zati-khoji/},
- * including model-isolated Lucene index paths and user-selected watched roots.
+ * including model-isolated Lucene index paths, user-selected watched roots,
+ * and lightweight user preferences.
  */
 public class AppStateStore {
 
@@ -23,6 +27,8 @@ public class AppStateStore {
     private static final String MODELS_DIR = "models";
     private static final String DEFAULT_MODEL_FOLDER = "embeddinggemma-2";
     private static final String WATCHED_ROOTS_FILE = "watched-roots.txt";
+    private static final String PREFERENCES_FILE = "preferences.properties";
+    private static final String PREF_CHECK_UPDATES_ON_STARTUP = "updates.checkOnStartup";
 
     private final Path baseDir;
 
@@ -57,6 +63,40 @@ public class AppStateStore {
 
     public Path getWatchedRootsFile() {
         return baseDir.resolve(WATCHED_ROOTS_FILE);
+    }
+
+    public Path getPreferencesFile() {
+        return baseDir.resolve(PREFERENCES_FILE);
+    }
+
+    public synchronized boolean isCheckUpdatesOnStartup() {
+        Path prefsFile = getPreferencesFile();
+        if (!Files.isRegularFile(prefsFile)) {
+            return false;
+        }
+        Properties props = new Properties();
+        try (InputStream in = Files.newInputStream(prefsFile)) {
+            props.load(in);
+            return Boolean.parseBoolean(props.getProperty(PREF_CHECK_UPDATES_ON_STARTUP, "false"));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public synchronized void setCheckUpdatesOnStartup(boolean enabled) throws IOException {
+        Files.createDirectories(baseDir);
+        Path prefsFile = getPreferencesFile();
+        Properties props = new Properties();
+        if (Files.isRegularFile(prefsFile)) {
+            try (InputStream in = Files.newInputStream(prefsFile)) {
+                props.load(in);
+            } catch (IOException ignored) {
+            }
+        }
+        props.setProperty(PREF_CHECK_UPDATES_ON_STARTUP, Boolean.toString(enabled));
+        try (OutputStream out = Files.newOutputStream(prefsFile)) {
+            props.store(out, "Zati-Khoji User Preferences");
+        }
     }
 
     public synchronized List<Path> loadWatchedRoots() throws IOException {
