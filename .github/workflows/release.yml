@@ -88,10 +88,15 @@ jobs:
           iconutil -c icns "$ICONSET" -o "$ICNS"
 
           mkdir -p target/installer dist
+          # macOS jpackage requires major version >= 1 in Info.plist (CFBundleShortVersionString)
+          MAC_APP_VER="$APP_VER"
+          if [[ "$MAC_APP_VER" == 0.* ]]; then
+            MAC_APP_VER="1.${MAC_APP_VER#0.}"
+          fi
           jpackage \
             --type dmg \
             --name "Zati-Khoji" \
-            --app-version "$APP_VER" \
+            --app-version "$MAC_APP_VER" \
             --vendor "Zati Khoji Open Source" \
             --description "100% local, privacy-first multimodal desktop file search" \
             --input target/jpackage-input \

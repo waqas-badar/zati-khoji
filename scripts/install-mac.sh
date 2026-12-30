@@ -113,11 +113,17 @@ DEST_DIR="$SRC_DIR/target/installer"
 rm -rf "$DEST_DIR"
 mkdir -p "$DEST_DIR"
 
+# macOS jpackage requires major version >= 1 in Info.plist
+MAC_APP_VER="$APP_VERSION"
+if [[ "$MAC_APP_VER" == 0.* ]]; then
+    MAC_APP_VER="1.${MAC_APP_VER#0.}"
+fi
+
 echo "==> Packaging native macOS app (Zati-Khoji $APP_VERSION)..."
 jpackage \
     --type app-image \
     --name "Zati-Khoji" \
-    --app-version "$APP_VERSION" \
+    --app-version "$MAC_APP_VER" \
     --vendor "Zati Khoji Open Source" \
     --description "100% local, privacy-first multimodal desktop file search" \
     --input "$INPUT_DIR" \
