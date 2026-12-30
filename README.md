@@ -11,6 +11,28 @@
 
 ---
 
+## The Problem
+
+We all have thousands of personal and work files scattered across folders and drives — PDFs, Word documents, presentations, emails, screenshots, photos, voice notes, and recorded videos. When you need something, you usually remember **what it was about**, not what you named the file:
+
+- *"Where is that photo of a bird?"* (saved as `IMG_20260412_1842.jpg`)
+- *"Which video had that scene in the mountains?"*
+- *"In which voice note or meeting recording did we discuss the quote?"*
+- *"Which PDF book or scanned page explained how to scale a website?"*
+
+Traditional desktop search only matches **exact filenames or exact words** — it is blind to images, scanned PDFs, audio, video, and meaning. Cloud AI tools, meanwhile, ask you to **upload your private files to external servers**, require accounts or subscriptions, and stop working offline.
+
+**Zati Khoji** solves this by letting you search all your local files using **plain, everyday language** — **100% on your own computer**, with zero cloud uploads, zero accounts, and zero internet needed after setup.
+
+## What Can You Search?
+
+- **Videos by Scene or Spoken Words:** Describe a visual scene you remember *or* words spoken in a video and jump straight to the matching timestamp (`00:30 – 01:00 (Video)` / `(Audio)`).
+- **Audio Recordings by What Was Said:** Search voice notes, lectures, podcasts, and meeting recordings by spoken content and get the exact timestamp.
+- **Photos & Scanned PDFs by Visual Content:** Find images and scanned pages by describing what's in them — even with random camera filenames.
+- **Documents & Emails by Meaning (Multilingual):** Ask natural-language questions across PDFs, Word, PowerPoint, Markdown, and emails — even searching in Urdu to find English documents.
+
+---
+
 ## Demo
 
 ### 1. Multimodal Semantic Search (Offline)
@@ -24,19 +46,6 @@
 </p>
 
 ---
-
-## Why Zati Khoji?
-
-Most desktop search tools only match exact filenames or keywords, while cloud AI tools require uploading your personal files to external servers. **Zati Khoji** runs an on-device multimodal embedding model (**Google EmbeddingGemma 2**, Apache 2.0) and **Apache Lucene** completely inside your machine:
-
-- **100% Local & Private:** Your files, index, and queries never leave your computer. No accounts, no telemetry, no cloud APIs.
-- **Multimodal Understanding:** Search across **Text, Images, Scanned PDFs, Audio, and Video** using natural language — all mapped into a single unified 512-dimensional vector space.
-- **Multilingual & Cross-Lingual Search:** Powered by EmbeddingGemma 2 and a custom multilingual Lucene analyzer (supports English, Urdu, Arabic, Hindi, European, and CJK scripts, including searching in one language to find documents in another).
-- **Memory-Friendly Streaming & Idle Offloading:** PDFs, plain text, web, e-books, `.mbox`, audio, and video stream in constant RAM (no hard size cap on streaming formats), and native ONNX encoders unload automatically when idle (5 minutes for Text, 60 seconds for Vision and Audio) with thread-safe active-inference guards.
-- **Fast Incremental Indexing:** Uses `(fileSize, lastModifiedMillis)` fast-path checks, streaming SHA-256 hashing, 8-chunk text micro-batching, and producer–consumer pipelining so unchanged files are skipped instantly and deleted files are pruned automatically.
-
----
-
 ## Supported File Formats
 
 | Category | Extensions | Indexing Behavior |
