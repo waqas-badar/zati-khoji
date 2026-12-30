@@ -13,17 +13,27 @@ public record IngestionConfig(
         long maxFileSizeBytes,
         int chunkSize,
         int chunkOverlap,
-        Set<String> excludedDirectoryNames
+        Set<String> excludedDirectoryNames,
+        long maxImageSizeBytes,
+        long maxWordSizeBytes,
+        long maxPresentationSizeBytes
 ) {
 
-    public static final long DEFAULT_MAX_FILE_SIZE_BYTES = 50L * 1024 * 1024; // 50 MB
-    public static final long DEFAULT_MAX_MEDIA_FILE_SIZE_BYTES = 500L * 1024 * 1024; // 500 MB
+    public static final long DEFAULT_MAX_FILE_SIZE_BYTES = 50L * 1024 * 1024; // 50 MB (images & custom baseline)
+    public static final long DEFAULT_MAX_IMAGE_FILE_SIZE_BYTES = 50L * 1024 * 1024; // 50 MB
+    public static final long DEFAULT_MAX_WORD_FILE_SIZE_BYTES = 100L * 1024 * 1024; // 100 MB (~2,000 pages)
+    public static final long DEFAULT_MAX_PRESENTATION_FILE_SIZE_BYTES = 200L * 1024 * 1024; // 200 MB (~1,000 slides)
     public static final int DEFAULT_CHUNK_SIZE = 1200;
     public static final int DEFAULT_CHUNK_OVERLAP = 180;
 
-    private static final Set<String> MEDIA_EXTENSIONS = Set.of(
-            ".wav", ".mp3", ".m4a", ".aac", ".ogg", ".flac",
-            ".mp4", ".mkv", ".mov", ".webm", ".avi"
+    private static final Set<String> IMAGE_EXTENSIONS = Set.of(
+            ".jpg", ".jpeg", ".png", ".gif", ".tif", ".tiff", ".webp", ".bmp"
+    );
+    private static final Set<String> WORD_POI_EXTENSIONS = Set.of(
+            ".docx", ".doc", ".msg"
+    );
+    private static final Set<String> PRESENTATION_POI_EXTENSIONS = Set.of(
+            ".pptx", ".ppt"
     );
 
     public static final Set<String> DEFAULT_SUPPORTED_EXTENSIONS = Set.of(
@@ -78,15 +88,59 @@ public record IngestionConfig(
                 .map(dir -> dir.trim().toLowerCase(Locale.ROOT))
                 .filter(dir -> !dir.isEmpty())
                 .collect(Collectors.toUnmodifiableSet());
+
+        if (maxImageSizeBytes <= 0) {
+            maxImageSizeBytes = DEFAULT_MAX_IMAGE_FILE_SIZE_BYTES;
+        }
+        if (maxWordSizeBytes <= 0) {
+            maxWordSizeBytes = DEFAULT_MAX_WORD_FILE_SIZE_BYTES;
+        }
+        if (maxPresentationSizeBytes <= 0) {
+            maxPresentationSizeBytes = DEFAULT_MAX_PRESENTATION_FILE_SIZE_BYTES;
+        }
+    }
+
+    public IngestionConfig(
+            Set<String> supportedExtensions,
+            long maxFileSizeBytes,
+            int chunkSize,
+            int chunkOverlap,
+            Set<String> excludedDirectoryNames
+    ) {
+        this(
+                supportedExtensions,
+                maxFileSizeBytes,
+                chunkSize,
+                chunkOverlap,
+                excludedDirectoryNames,
+                DEFAULT_MAX_IMAGE_FILE_SIZE_BYTES,
+                DEFAULT_MAX_WORD_FILE_SIZE_BYTES,
+                DEFAULT_MAX_PRESENTATION_FILE_SIZE_BYTES
+        );
     }
 
     public static IngestionConfig defaults() {
+        return withCategoryCaps(
+                DEFAULT_MAX_IMAGE_FILE_SIZE_BYTES,
+                DEFAULT_MAX_WORD_FILE_SIZE_BYTES,
+                DEFAULT_MAX_PRESENTATION_FILE_SIZE_BYTES
+        );
+    }
+
+    public static IngestionConfig withCategoryCaps(
+            long maxImageSizeBytes,
+            long maxWordSizeBytes,
+            long maxPresentationSizeBytes
+    ) {
         return new IngestionConfig(
                 DEFAULT_SUPPORTED_EXTENSIONS,
                 DEFAULT_MAX_FILE_SIZE_BYTES,
                 DEFAULT_CHUNK_SIZE,
                 DEFAULT_CHUNK_OVERLAP,
-                DEFAULT_EXCLUDED_DIRECTORY_NAMES
+                DEFAULT_EXCLUDED_DIRECTORY_NAMES,
+                maxImageSizeBytes,
+                maxWordSizeBytes,
+                maxPresentationSizeBytes
         );
     }
 
@@ -104,16 +158,29 @@ public record IngestionConfig(
 
     /**
      * Returns the max allowed file size for {@code fileName}.
-     * Audio and video files use a larger cap (500 MB when default 50 MB is active) since ffmpeg streams them.
+     * When using default caps:
+     * <ul>
+     *   <li>Images ({@code ImageIO} full bitmap decode): 50 MB</li>
+     *   <li>Word / Outlook ({@code .docx}, {@code .doc}, {@code .msg} via POI): 100 MB</li>
+     *   <li>Presentations ({@code .pptx}, {@code .ppt} via POI): 200 MB</li>
+     *   <li>Streaming formats (PDF, text, web, e-books, {@code .eml}/{@code .mbox}, audio, video): uncapped</li>
+     * </ul>
      */
     public long maxFileSizeFor(String fileName) {
         if (fileName != null && maxFileSizeBytes == DEFAULT_MAX_FILE_SIZE_BYTES) {
             int lastDot = fileName.lastIndexOf('.');
             if (lastDot >= 0 && lastDot < fileName.length() - 1) {
                 String ext = fileName.substring(lastDot).toLowerCase(Locale.ROOT);
-                if (MEDIA_EXTENSIONS.contains(ext)) {
-                    return DEFAULT_MAX_MEDIA_FILE_SIZE_BYTES;
+                if (IMAGE_EXTENSIONS.contains(ext)) {
+                    return maxImageSizeBytes;
                 }
+                if (WORD_POI_EXTENSIONS.contains(ext)) {
+                    return maxWordSizeBytes;
+                }
+                if (PRESENTATION_POI_EXTENSIONS.contains(ext)) {
+                    return maxPresentationSizeBytes;
+                }
+                return Long.MAX_VALUE;
             }
         }
         return maxFileSizeBytes;

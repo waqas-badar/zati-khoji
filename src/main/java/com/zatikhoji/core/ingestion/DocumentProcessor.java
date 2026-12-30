@@ -19,6 +19,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Routes local files to the appropriate file-type-specific {@link ChunkingStrategy}
@@ -78,6 +81,38 @@ public class DocumentProcessor {
                     filePath, strategy.getClass().getSimpleName(), e.getMessage());
             return List.of();
         }
+    }
+
+    /**
+     * Streams extracted {@link DocumentChunk}s incrementally to {@code chunkConsumer} without
+     * holding the entire file's chunks in memory.
+     *
+     * @return number of chunks emitted before completion or cancellation
+     */
+    public int processStreaming(
+            FileMetadata fileMetadata,
+            BooleanSupplier isCancelled,
+            Consumer<DocumentChunk> chunkConsumer
+    ) {
+        Objects.requireNonNull(fileMetadata, "fileMetadata must not be null");
+        Objects.requireNonNull(chunkConsumer, "chunkConsumer must not be null");
+        BooleanSupplier cancelCheck = isCancelled != null ? isCancelled : () -> false;
+
+        Path filePath = fileMetadata.filePath();
+        String extension = extractLowercaseExtension(filePath);
+        ChunkingStrategy strategy = selectStrategy(extension);
+        AtomicInteger emitted = new AtomicInteger(0);
+
+        try {
+            strategy.extractAndStream(fileMetadata, config, cancelCheck, chunk -> {
+                emitted.incrementAndGet();
+                chunkConsumer.accept(chunk);
+            });
+        } catch (IOException | RuntimeException e) {
+            LOGGER.warn("Failed to stream document {} with {}: {}",
+                    filePath, strategy.getClass().getSimpleName(), e.getMessage());
+        }
+        return emitted.get();
     }
 
     ChunkingStrategy selectStrategy(String lowercaseExtension) {

@@ -32,8 +32,8 @@ Most desktop search tools only match exact filenames or keywords, while cloud AI
 - **100% Local & Private:** Your files, index, and queries never leave your computer. No accounts, no telemetry, no cloud APIs.
 - **Multimodal Understanding:** Search across **Text, Images, Scanned PDFs, Audio, and Video** using natural language — all mapped into a single unified 512-dimensional vector space.
 - **Multilingual & Cross-Lingual Search:** Powered by EmbeddingGemma 2 and a custom multilingual Lucene analyzer (supports English, Urdu, Arabic, Hindi, European, and CJK scripts, including searching in one language to find documents in another).
-- **Memory-Friendly Idle Offloading:** Native ONNX encoders are loaded lazily and automatically unloaded when idle (5 minutes for Text, 60 seconds for Vision and Audio) with thread-safe active-inference guards.
-- **Fast Incremental Indexing:** Uses `(fileSize, lastModifiedMillis)` fast-path checks and streaming SHA-256 hashing so unchanged files are skipped instantly and deleted files are pruned automatically.
+- **Memory-Friendly Streaming & Idle Offloading:** PDFs, plain text, web, e-books, `.mbox`, audio, and video stream in constant RAM (no hard size cap on streaming formats), and native ONNX encoders unload automatically when idle (5 minutes for Text, 60 seconds for Vision and Audio) with thread-safe active-inference guards.
+- **Fast Incremental Indexing:** Uses `(fileSize, lastModifiedMillis)` fast-path checks, streaming SHA-256 hashing, 8-chunk text micro-batching, and producer–consumer pipelining so unchanged files are skipped instantly and deleted files are pruned automatically.
 
 ---
 
@@ -53,10 +53,11 @@ Most desktop search tools only match exact filenames or keywords, while cloud AI
 
 ## Key Features
 
-- **Search Modes:** `SEMANTIC` (default), `HYBRID`, and `KEYWORD`.
-- **Clean Grouped Results:** Results are grouped per file with a **percentage relevance badge**, match count, expandable inline matches, **Open File**, and **Reveal in Folder**.
-- **Date Filtering:** Filter by `Any time`, `Last 24 hours`, `Last 7 days`, `Last 30 days`, or `Last year` across all search modes.
-- **Live Per-Folder & Per-File Progress:** Track scanning, indexing, skipped counts, and cancel cleanly at any time.
+- **Search Modes & Quick Filters:** `SEMANTIC` (default), `HYBRID`, and `KEYWORD` modes, one-click **File-Type filter chips** (`All`, `Docs`, `Images`, `Audio`, `Video`, `Emails`), **Date filters**, inline clear button, and `Ctrl+K` / `Cmd+K` shortcut.
+- **Richer Grouped Result Cards:** Results are grouped per file with color-coded **file-type badges**, **inline image thumbnails**, **highlighted query terms**, percentage relevance badges, expandable inline matches, **Open File**, and **Reveal in Folder**.
+- **Directory-Tree Indexing Activity Monitor:** Live expandable folder/file tree with per-file progress bars, page/timestamp detail, status badges (`Indexed`, `Unchanged`, `Oversized`, `Error`), filter chips, drag-and-drop folders, and per-folder re-index (`↻`).
+- **4-Chunk Parallel Resumable Model Downloads:** Built-in Setup wizard downloads EmbeddingGemma 2 across 4 parallel connections with live per-chunk progress bars and automatic pause/resume.
+- **Settings & Privacy-First Updates:** Configure hardware acceleration (`Auto` with macOS CoreML / CPU fallback), CPU usage profile (`Low`, `Balanced`, `Fast`), search relevance strictness, Office/Image size limits, and optional manual/startup GitHub Release update checks.
 
 ---
 
@@ -81,10 +82,29 @@ Most desktop search tools only match exact filenames or keywords, while cloud AI
 | **Disk Space** | **~500 MB** (App + Text model) | **~1 GB+** (App + full Multimodal models ~480 MB + Lucene index) |
 
 ### Software
-- **OS:** Windows 10 / 11 (64-bit) for the prebuilt release; macOS 12+ and Linux (64-bit) supported when running from source.
-- **Java:** **Not required** for the standalone Windows release (bundles an Eclipse Temurin OpenJDK runtime). **JDK 21+** is only needed when building from source.
+- **OS:** Prebuilt standalone releases for **Windows 10/11 (x64)**, **macOS 12+ (Apple Silicon)**, and **Linux (x64 `.deb` & `.tar.gz`)** — plus one-step macOS source installer (`scripts/install-mac.sh`).
+- **Java:** **Not required** for the prebuilt standalone releases (each bundles an Eclipse Temurin OpenJDK 21 runtime). **JDK 21+** is only needed when building from source.
 - **FFmpeg (Optional):** Only needed for compressed audio (`.mp3`, `.m4a`, `.ogg`, `.flac`) and video (`.mp4`, `.mkv`, `.mov`, `.webm`). Documents, PDFs, emails, images, and `.wav` files work without it.
 - **Internet:** Only needed once during first-run setup to download the EmbeddingGemma 2 ONNX models; **100% offline** afterward.
+
+---
+
+## Installation (Prebuilt Releases)
+
+Download the latest release for your OS from the **[GitHub Releases](https://github.com/waqas-badar/zati-khoji/releases)** page (no Java installation required):
+
+- **Windows (x64):** Download `Zati-Khoji-*-windows-x64.zip`, extract, and run `Zati-Khoji.exe`.
+- **macOS (Apple Silicon):** Download `Zati-Khoji-*-macos-arm64.dmg`, drag `Zati-Khoji.app` to `Applications`, then run once in Terminal to clear the unsigned open-source quarantine flag:
+  ```bash
+  xattr -cr /Applications/Zati-Khoji.app
+  ```
+  *(Or build locally with zero Gatekeeper prompt using one command:)*
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/waqas-badar/zati-khoji/main/scripts/install-mac.sh | bash
+  ```
+- **Linux (x64):**
+  - Ubuntu / Debian / Mint: `sudo apt install ./Zati-Khoji-*-linux-x64.deb`
+  - Any Linux distro (portable): extract `Zati-Khoji-*-linux-x64.tar.gz` and run `./Zati-Khoji/bin/Zati-Khoji`.
 
 ---
 

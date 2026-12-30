@@ -5,7 +5,7 @@ package com.zatikhoji.core.config;
  */
 public final class AppVersion {
 
-    public static final String CURRENT = "0.1.1";
+    public static final String CURRENT = "0.2.0";
     public static final String GITHUB_OWNER = "waqas-badar";
     public static final String GITHUB_REPO = "zati-khoji";
     public static final String RELEASES_PAGE_URL =

@@ -22,6 +22,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Header-aware email chunking strategy for {@code .eml}, {@code .msg} (Outlook), and {@code .mbox}.
@@ -42,25 +44,50 @@ public class EmailChunkingStrategy implements ChunkingStrategy {
 
     @Override
     public List<DocumentChunk> extractAndChunk(FileMetadata fileMetadata, IngestionConfig config) throws IOException {
+        List<DocumentChunk> chunks = new ArrayList<>();
+        extractAndStream(fileMetadata, config, () -> false, chunks::add);
+        return List.copyOf(chunks);
+    }
+
+    @Override
+    public void extractAndStream(
+            FileMetadata fileMetadata,
+            IngestionConfig config,
+            BooleanSupplier isCancelled,
+            Consumer<DocumentChunk> chunkConsumer
+    ) throws IOException {
         String name = fileMetadata.filePath().getFileName() != null
                 ? fileMetadata.filePath().getFileName().toString().toLowerCase(Locale.ROOT)
                 : "";
 
         if (name.endsWith(".mbox")) {
-            return extractMbox(fileMetadata, config);
+            streamMbox(fileMetadata, config, isCancelled, chunkConsumer);
+            return;
         }
 
+        if (isCancelled.getAsBoolean()) {
+            return;
+        }
         List<DocumentChunk> chunks = new ArrayList<>();
         AtomicInteger chunkIndexCounter = new AtomicInteger(0);
         try (InputStream in = Files.newInputStream(fileMetadata.filePath())) {
             parseSingleEmail(in, fileMetadata.filePath().getFileName().toString(),
                     fileMetadata, config, chunks, chunkIndexCounter);
         }
-        return List.copyOf(chunks);
+        for (DocumentChunk c : chunks) {
+            if (isCancelled.getAsBoolean()) {
+                return;
+            }
+            chunkConsumer.accept(c);
+        }
     }
 
-    private List<DocumentChunk> extractMbox(FileMetadata fileMetadata, IngestionConfig config) throws IOException {
-        List<DocumentChunk> chunks = new ArrayList<>();
+    private void streamMbox(
+            FileMetadata fileMetadata,
+            IngestionConfig config,
+            BooleanSupplier isCancelled,
+            Consumer<DocumentChunk> chunkConsumer
+    ) throws IOException {
         AtomicInteger chunkIndexCounter = new AtomicInteger(0);
         StringBuilder currentMessage = new StringBuilder();
         int messageNumber = 0;
@@ -68,10 +95,20 @@ public class EmailChunkingStrategy implements ChunkingStrategy {
         try (BufferedReader reader = Files.newBufferedReader(fileMetadata.filePath(), StandardCharsets.UTF_8)) {
             String line;
             while ((line = reader.readLine()) != null) {
+                if (isCancelled.getAsBoolean()) {
+                    return;
+                }
                 if (line.startsWith("From ") && !currentMessage.isEmpty()) {
                     messageNumber++;
+                    List<DocumentChunk> msgChunks = new ArrayList<>();
                     parseMboxMessage(currentMessage.toString(), messageNumber,
-                            fileMetadata, config, chunks, chunkIndexCounter);
+                            fileMetadata, config, msgChunks, chunkIndexCounter);
+                    for (DocumentChunk c : msgChunks) {
+                        if (isCancelled.getAsBoolean()) {
+                            return;
+                        }
+                        chunkConsumer.accept(c);
+                    }
                     currentMessage.setLength(0);
                     continue;
                 }
@@ -82,13 +119,18 @@ public class EmailChunkingStrategy implements ChunkingStrategy {
             }
         }
 
-        if (!currentMessage.isEmpty()) {
+        if (!currentMessage.isEmpty() && !isCancelled.getAsBoolean()) {
             messageNumber++;
+            List<DocumentChunk> msgChunks = new ArrayList<>();
             parseMboxMessage(currentMessage.toString(), messageNumber,
-                    fileMetadata, config, chunks, chunkIndexCounter);
+                    fileMetadata, config, msgChunks, chunkIndexCounter);
+            for (DocumentChunk c : msgChunks) {
+                if (isCancelled.getAsBoolean()) {
+                    return;
+                }
+                chunkConsumer.accept(c);
+            }
         }
-
-        return List.copyOf(chunks);
     }
 
     private void parseMboxMessage(

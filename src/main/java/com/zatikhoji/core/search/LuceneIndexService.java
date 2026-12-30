@@ -111,55 +111,114 @@ public class LuceneIndexService implements AutoCloseable {
         }
 
         int expectedDimensions = embeddingService.dimensions();
+        List<DocumentChunk> textBatch = new ArrayList<>();
+
         for (DocumentChunk chunk : chunks) {
             Objects.requireNonNull(chunk, "chunk must not be null");
+            if (isTextEmbeddingChunk(chunk, embeddingService)) {
+                textBatch.add(chunk);
+                if (textBatch.size() >= 8) {
+                    flushTextBatch(textBatch, embeddingService, expectedDimensions);
+                    textBatch.clear();
+                }
+            } else {
+                if (!textBatch.isEmpty()) {
+                    flushTextBatch(textBatch, embeddingService, expectedDimensions);
+                    textBatch.clear();
+                }
+                float[] vector = embedNonTextChunk(chunk, embeddingService);
+                writeChunkDocument(chunk, vector, expectedDimensions);
+            }
+        }
+
+        if (!textBatch.isEmpty()) {
+            flushTextBatch(textBatch, embeddingService, expectedDimensions);
+            textBatch.clear();
+        }
+    }
+
+    private static boolean isTextEmbeddingChunk(DocumentChunk chunk, EmbeddingService embeddingService) {
+        if (chunk.modality() == ChunkModality.IMAGE && embeddingService.supportsVision()) {
+            return false;
+        }
+        if (chunk.modality() == ChunkModality.AUDIO
+                && embeddingService.supportsAudio()
+                && chunk.audioPcm16k() != null) {
+            return false;
+        }
+        if (chunk.modality() == ChunkModality.VIDEO
+                && embeddingService.supportsVision()
+                && chunk.videoFrames() != null
+                && !chunk.videoFrames().isEmpty()) {
+            return false;
+        }
+        return true;
+    }
+
+    private float[] embedNonTextChunk(DocumentChunk chunk, EmbeddingService embeddingService) throws IOException {
+        if (chunk.modality() == ChunkModality.IMAGE && embeddingService.supportsVision()) {
+            return chunk.imageContent() != null
+                    ? embeddingService.embedImage(chunk.imageContent())
+                    : embeddingService.embedImage(chunk.filePath());
+        }
+        if (chunk.modality() == ChunkModality.AUDIO
+                && embeddingService.supportsAudio()
+                && chunk.audioPcm16k() != null) {
+            return embeddingService.embedAudio(chunk.audioPcm16k());
+        }
+        return embeddingService.embedVideo(chunk.videoFrames());
+    }
+
+    private void flushTextBatch(
+            List<DocumentChunk> batch,
+            EmbeddingService embeddingService,
+            int expectedDimensions
+    ) throws IOException {
+        List<String> titles = new ArrayList<>(batch.size());
+        List<String> contents = new ArrayList<>(batch.size());
+        for (DocumentChunk chunk : batch) {
             String docTitle = chunk.filePath().getFileName() != null
                     ? chunk.filePath().getFileName().toString()
                     : null;
-            float[] vector;
-            if (chunk.modality() == ChunkModality.IMAGE && embeddingService.supportsVision()) {
-                vector = chunk.imageContent() != null
-                        ? embeddingService.embedImage(chunk.imageContent())
-                        : embeddingService.embedImage(chunk.filePath());
-            } else if (chunk.modality() == ChunkModality.AUDIO
-                    && embeddingService.supportsAudio()
-                    && chunk.audioPcm16k() != null) {
-                vector = embeddingService.embedAudio(chunk.audioPcm16k());
-            } else if (chunk.modality() == ChunkModality.VIDEO
-                    && embeddingService.supportsVision()
-                    && chunk.videoFrames() != null
-                    && !chunk.videoFrames().isEmpty()) {
-                vector = embeddingService.embedVideo(chunk.videoFrames());
-            } else {
-                vector = embeddingService.embedDocument(docTitle, chunk.content());
-            }
-            if (vector == null || vector.length != expectedDimensions) {
-                throw new IllegalStateException(
-                        "Expected embedding vector of length " + expectedDimensions
-                                + " but got " + (vector == null ? "null" : vector.length));
-            }
-
-            Document doc = new Document();
-            doc.add(new StringField(FIELD_CHUNK_ID, chunk.chunkId(), Field.Store.YES));
-            doc.add(new StringField(FIELD_FILE_PATH, normalizePath(chunk.filePath()), Field.Store.YES));
-            doc.add(new TextField(FIELD_FILE_NAME, searchableFileName(chunk.filePath()), Field.Store.YES));
-            doc.add(new StringField(FIELD_ROOT_PATH, normalizePath(chunk.rootPath()), Field.Store.YES));
-            doc.add(new LongPoint(FIELD_FILE_SIZE, chunk.fileSize()));
-            doc.add(new StoredField(FIELD_FILE_SIZE, chunk.fileSize()));
-            doc.add(new LongPoint(FIELD_LAST_MODIFIED, chunk.lastModifiedMillis()));
-            doc.add(new StoredField(FIELD_LAST_MODIFIED, chunk.lastModifiedMillis()));
-            if (chunk.sha256Hash() != null) {
-                doc.add(new StringField(FIELD_SHA256, chunk.sha256Hash(), Field.Store.YES));
-            }
-            doc.add(new StoredField(FIELD_CHUNK_INDEX, chunk.chunkIndex()));
-            if (chunk.locationLabel() != null) {
-                doc.add(new StoredField(FIELD_LOCATION_LABEL, chunk.locationLabel()));
-            }
-            doc.add(new TextField(FIELD_CONTENT, chunk.content(), Field.Store.YES));
-            doc.add(new KnnFloatVectorField(FIELD_EMBEDDING, vector, VectorSimilarityFunction.COSINE));
-
-            indexWriter.updateDocument(new Term(FIELD_CHUNK_ID, chunk.chunkId()), doc);
+            titles.add(docTitle);
+            contents.add(chunk.content());
         }
+        List<float[]> vectors = embeddingService.embedDocumentsBatch(titles, contents);
+        if (vectors == null || vectors.size() != batch.size()) {
+            throw new IllegalStateException("Batch embedding returned mismatched vector count");
+        }
+        for (int i = 0; i < batch.size(); i++) {
+            writeChunkDocument(batch.get(i), vectors.get(i), expectedDimensions);
+        }
+    }
+
+    private void writeChunkDocument(DocumentChunk chunk, float[] vector, int expectedDimensions) throws IOException {
+        if (vector == null || vector.length != expectedDimensions) {
+            throw new IllegalStateException(
+                    "Expected embedding vector of length " + expectedDimensions
+                            + " but got " + (vector == null ? "null" : vector.length));
+        }
+
+        Document doc = new Document();
+        doc.add(new StringField(FIELD_CHUNK_ID, chunk.chunkId(), Field.Store.YES));
+        doc.add(new StringField(FIELD_FILE_PATH, normalizePath(chunk.filePath()), Field.Store.YES));
+        doc.add(new TextField(FIELD_FILE_NAME, searchableFileName(chunk.filePath()), Field.Store.YES));
+        doc.add(new StringField(FIELD_ROOT_PATH, normalizePath(chunk.rootPath()), Field.Store.YES));
+        doc.add(new LongPoint(FIELD_FILE_SIZE, chunk.fileSize()));
+        doc.add(new StoredField(FIELD_FILE_SIZE, chunk.fileSize()));
+        doc.add(new LongPoint(FIELD_LAST_MODIFIED, chunk.lastModifiedMillis()));
+        doc.add(new StoredField(FIELD_LAST_MODIFIED, chunk.lastModifiedMillis()));
+        if (chunk.sha256Hash() != null) {
+            doc.add(new StringField(FIELD_SHA256, chunk.sha256Hash(), Field.Store.YES));
+        }
+        doc.add(new StoredField(FIELD_CHUNK_INDEX, chunk.chunkIndex()));
+        if (chunk.locationLabel() != null) {
+            doc.add(new StoredField(FIELD_LOCATION_LABEL, chunk.locationLabel()));
+        }
+        doc.add(new TextField(FIELD_CONTENT, chunk.content(), Field.Store.YES));
+        doc.add(new KnnFloatVectorField(FIELD_EMBEDDING, vector, VectorSimilarityFunction.COSINE));
+
+        indexWriter.updateDocument(new Term(FIELD_CHUNK_ID, chunk.chunkId()), doc);
     }
 
     /**

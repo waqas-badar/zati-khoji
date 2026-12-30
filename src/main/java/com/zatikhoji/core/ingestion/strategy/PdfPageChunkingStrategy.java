@@ -22,11 +22,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
- * Page-aware PDF chunking strategy powered by Apache PDFBox.
- * Extracts text page-by-page, cleans broken PDF line wraps, attaches {@code "Page N"}
- * location metadata, and injects PDF outline/bookmark section headings when available.
+ * Page-aware streaming PDF chunking strategy powered by Apache PDFBox 3.
+ * Extracts text and scanned-page renders page-by-page without holding the entire PDF's
+ * chunks or images in memory, attaching {@code "Page N"} and bookmark outline headings.
  */
 public class PdfPageChunkingStrategy implements ChunkingStrategy {
 
@@ -42,12 +44,23 @@ public class PdfPageChunkingStrategy implements ChunkingStrategy {
     @Override
     public List<DocumentChunk> extractAndChunk(FileMetadata fileMetadata, IngestionConfig config) throws IOException {
         List<DocumentChunk> chunks = new ArrayList<>();
+        extractAndStream(fileMetadata, config, () -> false, chunks::add);
+        return List.copyOf(chunks);
+    }
+
+    @Override
+    public void extractAndStream(
+            FileMetadata fileMetadata,
+            IngestionConfig config,
+            BooleanSupplier isCancelled,
+            Consumer<DocumentChunk> chunkConsumer
+    ) throws IOException {
         AtomicInteger chunkIndexCounter = new AtomicInteger(0);
 
         try (PDDocument document = Loader.loadPDF(fileMetadata.filePath().toFile())) {
             int totalPages = document.getNumberOfPages();
             if (totalPages <= 0) {
-                return List.of();
+                return;
             }
 
             TreeMap<Integer, String> pageToHeading = extractOutlineHeadings(document);
@@ -60,6 +73,9 @@ public class PdfPageChunkingStrategy implements ChunkingStrategy {
                     : normalizedPathKey;
 
             for (int pageNum = 1; pageNum <= totalPages; pageNum++) {
+                if (isCancelled.getAsBoolean()) {
+                    return;
+                }
                 stripper.setStartPage(pageNum);
                 stripper.setEndPage(pageNum);
 
@@ -67,9 +83,10 @@ public class PdfPageChunkingStrategy implements ChunkingStrategy {
                 String cleanedText = TextChunkingHelper.cleanExtractedPageText(rawPageText);
                 String activeHeading = findActiveHeading(pageToHeading, pageNum);
 
+                double pageProgress = (double) pageNum / totalPages;
                 if (cleanedText.length() >= MIN_TEXT_CHARS_FOR_TEXT_PAGE) {
-                    TextChunkingHelper.appendChunks(
-                            chunks,
+                    TextChunkingHelper.emitChunks(
+                            chunk -> chunkConsumer.accept(chunk.withProgressHint(pageProgress)),
                             chunkIndexCounter,
                             fileMetadata,
                             config,
@@ -78,7 +95,7 @@ public class PdfPageChunkingStrategy implements ChunkingStrategy {
                             activeHeading
                     );
                 } else {
-                    // Image-only / scanned PDF page: render to image for Vision embedding
+                    // Image-only / scanned PDF page: render and emit immediately so image is GC'd after embedding
                     try {
                         BufferedImage renderedPage = pdfRenderer.renderImageWithDPI(
                                 pageNum - 1, SCANNED_PAGE_DPI, ImageType.RGB);
@@ -86,7 +103,7 @@ public class PdfPageChunkingStrategy implements ChunkingStrategy {
                         String description = cleanedText.isBlank()
                                 ? "Scanned page " + pageNum + " of " + fileName
                                 : cleanedText;
-                        chunks.add(new DocumentChunk(
+                        chunkConsumer.accept(new DocumentChunk(
                                 normalizedPathKey + "#" + idx,
                                 fileMetadata.filePath(),
                                 fileMetadata.rootPath(),
@@ -98,7 +115,7 @@ public class PdfPageChunkingStrategy implements ChunkingStrategy {
                                 "Page " + pageNum + " (Scanned)",
                                 ChunkModality.IMAGE,
                                 renderedPage
-                        ));
+                        ).withProgressHint(pageProgress));
                     } catch (IOException | RuntimeException e) {
                         LOGGER.warn("Could not render scanned PDF page {} of {}: {}",
                                 pageNum, fileMetadata.filePath(), e.getMessage());
@@ -106,8 +123,6 @@ public class PdfPageChunkingStrategy implements ChunkingStrategy {
                 }
             }
         }
-
-        return List.copyOf(chunks);
     }
 
     private static TreeMap<Integer, String> extractOutlineHeadings(PDDocument document) {

@@ -6,6 +6,8 @@ import com.zatikhoji.core.ingestion.FileMetadata;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Strategy interface for extracting and chunking a specific category of local documents.
@@ -20,7 +22,28 @@ public interface ChunkingStrategy {
     boolean supports(String lowercaseExtension);
 
     /**
-     * Extracts text from the file and splits it into {@link DocumentChunk} instances.
+     * Extracts content from the file and returns all resulting {@link DocumentChunk} instances.
      */
     List<DocumentChunk> extractAndChunk(FileMetadata fileMetadata, IngestionConfig config) throws IOException;
+
+    /**
+     * Streams {@link DocumentChunk} instances incrementally to {@code chunkConsumer}, checking
+     * {@code isCancelled} between chunks so large files run in constant memory and cancel promptly.
+     */
+    default void extractAndStream(
+            FileMetadata fileMetadata,
+            IngestionConfig config,
+            BooleanSupplier isCancelled,
+            Consumer<DocumentChunk> chunkConsumer
+    ) throws IOException {
+        if (isCancelled.getAsBoolean()) {
+            return;
+        }
+        for (DocumentChunk chunk : extractAndChunk(fileMetadata, config)) {
+            if (isCancelled.getAsBoolean()) {
+                return;
+            }
+            chunkConsumer.accept(chunk);
+        }
+    }
 }

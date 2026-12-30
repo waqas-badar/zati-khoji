@@ -9,6 +9,9 @@ import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.TensorInfo;
+import com.zatikhoji.core.config.UserSettings;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -33,9 +36,12 @@ import java.util.function.Consumer;
  */
 public class EmbeddingGemma2Service implements EmbeddingService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(EmbeddingGemma2Service.class);
+
     public static final String MODEL_ID = "embeddinggemma-2-512d";
     public static final int DEFAULT_DIMENSIONS = 512;
     public static final int DEFAULT_MAX_SEQUENCE_LENGTH = 1024;
+    public static final int TEXT_BATCH_SIZE = 8;
 
     // Gemma 4 / EmbeddingGemma 2 special token IDs from config.json
     private static final long BOS_TOKEN_ID = 2L;
@@ -76,16 +82,28 @@ public class EmbeddingGemma2Service implements EmbeddingService {
     private final Path modelDir;
     private final int dimensions;
     private final int maxSequenceLength;
+    private final UserSettings.ExecutionMode executionMode;
+    private final UserSettings.CpuUsageProfile cpuUsageProfile;
+    private volatile UserSettings.RelevanceStrictness relevanceStrictness;
+    private volatile String activeExecutionProvider = "CPU";
+    private volatile Consumer<String> providerListener;
     private final ManagedOnnxSession<TextEncoderHandle> textSession;
     private final ManagedOnnxSession<VisionEncoderHandle> visionSession;
     private final ManagedOnnxSession<AudioEncoderHandle> audioSession;
 
     public EmbeddingGemma2Service(Path modelDir) {
-        this(modelDir, DEFAULT_DIMENSIONS, DEFAULT_MAX_SEQUENCE_LENGTH, TEXT_IDLE_TIMEOUT, VISION_IDLE_TIMEOUT, null);
+        this(modelDir, DEFAULT_DIMENSIONS, DEFAULT_MAX_SEQUENCE_LENGTH, TEXT_IDLE_TIMEOUT, VISION_IDLE_TIMEOUT,
+                UserSettings.defaults(), null);
     }
 
     public EmbeddingGemma2Service(Path modelDir, Consumer<String> statusCallback) {
-        this(modelDir, DEFAULT_DIMENSIONS, DEFAULT_MAX_SEQUENCE_LENGTH, TEXT_IDLE_TIMEOUT, VISION_IDLE_TIMEOUT, statusCallback);
+        this(modelDir, DEFAULT_DIMENSIONS, DEFAULT_MAX_SEQUENCE_LENGTH, TEXT_IDLE_TIMEOUT, VISION_IDLE_TIMEOUT,
+                UserSettings.defaults(), statusCallback);
+    }
+
+    public EmbeddingGemma2Service(Path modelDir, UserSettings settings, Consumer<String> statusCallback) {
+        this(modelDir, DEFAULT_DIMENSIONS, DEFAULT_MAX_SEQUENCE_LENGTH, TEXT_IDLE_TIMEOUT, VISION_IDLE_TIMEOUT,
+                settings, statusCallback);
     }
 
     public EmbeddingGemma2Service(
@@ -95,7 +113,8 @@ public class EmbeddingGemma2Service implements EmbeddingService {
             Duration textIdleTimeout,
             Consumer<String> statusCallback
     ) {
-        this(modelDir, dimensions, maxSequenceLength, textIdleTimeout, VISION_IDLE_TIMEOUT, statusCallback);
+        this(modelDir, dimensions, maxSequenceLength, textIdleTimeout, VISION_IDLE_TIMEOUT,
+                UserSettings.defaults(), statusCallback);
     }
 
     public EmbeddingGemma2Service(
@@ -104,6 +123,19 @@ public class EmbeddingGemma2Service implements EmbeddingService {
             int maxSequenceLength,
             Duration textIdleTimeout,
             Duration visionIdleTimeout,
+            Consumer<String> statusCallback
+    ) {
+        this(modelDir, dimensions, maxSequenceLength, textIdleTimeout, visionIdleTimeout,
+                UserSettings.defaults(), statusCallback);
+    }
+
+    public EmbeddingGemma2Service(
+            Path modelDir,
+            int dimensions,
+            int maxSequenceLength,
+            Duration textIdleTimeout,
+            Duration visionIdleTimeout,
+            UserSettings settings,
             Consumer<String> statusCallback
     ) {
         this.modelDir = Objects.requireNonNull(modelDir, "modelDir must not be null")
@@ -115,8 +147,12 @@ public class EmbeddingGemma2Service implements EmbeddingService {
         if (maxSequenceLength <= 0) {
             throw new IllegalArgumentException("maxSequenceLength must be positive");
         }
+        UserSettings effectiveSettings = settings != null ? settings : UserSettings.defaults();
         this.dimensions = dimensions;
         this.maxSequenceLength = maxSequenceLength;
+        this.executionMode = effectiveSettings.executionMode();
+        this.cpuUsageProfile = effectiveSettings.cpuUsageProfile();
+        this.relevanceStrictness = effectiveSettings.relevanceStrictness();
 
         Runnable onTextWake = statusCallback != null
                 ? () -> statusCallback.accept("Waking up EmbeddingGemma 2 text encoder...")
@@ -236,6 +272,39 @@ public class EmbeddingGemma2Service implements EmbeddingService {
     }
 
     @Override
+    public List<float[]> embedDocumentsBatch(List<String> titles, List<String> contents) {
+        Objects.requireNonNull(contents, "contents must not be null");
+        if (contents.isEmpty()) {
+            return List.of();
+        }
+        if (contents.size() == 1) {
+            String title = (titles != null && !titles.isEmpty()) ? titles.get(0) : null;
+            return List.of(embedDocument(title, contents.get(0)));
+        }
+
+        List<String> formatted = new java.util.ArrayList<>(contents.size());
+        for (int i = 0; i < contents.size(); i++) {
+            String title = (titles != null && i < titles.size()) ? titles.get(i) : null;
+            formatted.add(formatDocument(title, contents.get(i)));
+        }
+
+        List<float[]> results = new java.util.ArrayList<>(formatted.size());
+        try {
+            for (int start = 0; start < formatted.size(); start += TEXT_BATCH_SIZE) {
+                int end = Math.min(start + TEXT_BATCH_SIZE, formatted.size());
+                List<String> slice = formatted.subList(start, end);
+                List<float[]> batchVectors = textSession.execute(handle -> runTextBatchInference(handle, slice));
+                results.addAll(batchVectors);
+            }
+            return results;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("EmbeddingGemma 2 batch inference failed: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
     public boolean supportsVision() {
         return isVisionModelAvailable(modelDir);
     }
@@ -311,16 +380,37 @@ public class EmbeddingGemma2Service implements EmbeddingService {
         audioSession.unloadIfIdle();
     }
 
+    public void setRelevanceStrictness(UserSettings.RelevanceStrictness strictness) {
+        this.relevanceStrictness = strictness != null ? strictness : UserSettings.RelevanceStrictness.BALANCED;
+    }
+
+    public void setProviderListener(Consumer<String> listener) {
+        this.providerListener = listener;
+    }
+
+    private void updateActiveProvider(String providerName) {
+        this.activeExecutionProvider = providerName;
+        Consumer<String> listener = this.providerListener;
+        if (listener != null) {
+            listener.accept(providerName);
+        }
+    }
+
+    @Override
+    public String activeExecutionProvider() {
+        return activeExecutionProvider;
+    }
+
     @Override
     public float minSemanticCosine() {
         // Calibrated for EmbeddingGemma 2 (512d MRL): noise sits ~0.55-0.64, true matches >= 0.68
-        return 0.66f;
+        return relevanceStrictness.adjustMinCosine(0.66f);
     }
 
     @Override
     public float maxSemanticCosineDrop() {
         // Keeps tightly relevant multi-page matches while dropping unrelated cross-file noise
-        return 0.08f;
+        return relevanceStrictness.adjustMaxDrop(0.08f);
     }
 
     @Override
@@ -351,10 +441,7 @@ public class EmbeddingGemma2Service implements EmbeddingService {
         }
 
         OrtEnvironment env = OrtEnvironment.getEnvironment();
-        OrtSession.SessionOptions options = new OrtSession.SessionOptions();
-        options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
-
-        OrtSession session = env.createSession(modelPath.toString(), options);
+        OrtSession session = createSessionWithFallback(env, modelPath);
         HuggingFaceTokenizer tokenizer = HuggingFaceTokenizer.newInstance(
                 tokenizerPath,
                 Map.of(
@@ -372,10 +459,7 @@ public class EmbeddingGemma2Service implements EmbeddingService {
                                 + ". Expected one of " + CANDIDATE_VISION_MODEL_FILES));
 
         OrtEnvironment env = OrtEnvironment.getEnvironment();
-        OrtSession.SessionOptions options = new OrtSession.SessionOptions();
-        options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
-
-        OrtSession session = env.createSession(modelPath.toString(), options);
+        OrtSession session = createSessionWithFallback(env, modelPath);
         String inputName = resolveVisionInputName(session);
         int[] hw = resolveVisionResolution(session, inputName);
         return new VisionEncoderHandle(env, session, inputName, hw[0], hw[1]);
@@ -388,10 +472,7 @@ public class EmbeddingGemma2Service implements EmbeddingService {
                                 + ". Expected one of " + CANDIDATE_AUDIO_MODEL_FILES));
 
         OrtEnvironment env = OrtEnvironment.getEnvironment();
-        OrtSession.SessionOptions options = new OrtSession.SessionOptions();
-        options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
-
-        OrtSession session = env.createSession(modelPath.toString(), options);
+        OrtSession session = createSessionWithFallback(env, modelPath);
         return new AudioEncoderHandle(env, session);
     }
 
@@ -401,6 +482,156 @@ public class EmbeddingGemma2Service implements EmbeddingService {
         long[] attentionMask = encoding.getAttentionMask();
 
         return runBackbone(handle, ids, attentionMask, null, null, null);
+    }
+
+    private List<float[]> runTextBatchInference(TextEncoderHandle handle, List<String> formattedTexts)
+            throws OrtException {
+        int batchSize = formattedTexts.size();
+        if (batchSize == 1) {
+            return List.of(runTextInference(handle, formattedTexts.get(0)));
+        }
+
+        long[][] rawIds = new long[batchSize][];
+        long[][] rawMasks = new long[batchSize][];
+        int maxLen = 1;
+        for (int i = 0; i < batchSize; i++) {
+            Encoding enc = handle.tokenizer.encode(formattedTexts.get(i));
+            rawIds[i] = enc.getIds();
+            rawMasks[i] = enc.getAttentionMask();
+            if (rawIds[i].length > maxLen) {
+                maxLen = rawIds[i].length;
+            }
+        }
+
+        long[][] paddedIds = new long[batchSize][maxLen];
+        long[][] paddedMasks = new long[batchSize][maxLen];
+        for (int i = 0; i < batchSize; i++) {
+            System.arraycopy(rawIds[i], 0, paddedIds[i], 0, rawIds[i].length);
+            System.arraycopy(rawMasks[i], 0, paddedMasks[i], 0, rawMasks[i].length);
+        }
+
+        Set<String> expectedInputs = handle.session.getInputNames();
+        Map<String, OnnxTensor> inputs = new HashMap<>();
+        List<OnnxTensor> toClose = new java.util.ArrayList<>();
+        try {
+            OnnxTensor idsTensor = OnnxTensor.createTensor(handle.env, paddedIds);
+            OnnxTensor maskTensor = OnnxTensor.createTensor(handle.env, paddedMasks);
+            toClose.add(idsTensor);
+            toClose.add(maskTensor);
+            inputs.put("input_ids", idsTensor);
+            inputs.put("attention_mask", maskTensor);
+
+            if (expectedInputs.contains("token_type_ids")) {
+                OnnxTensor typeTensor = OnnxTensor.createTensor(handle.env, new long[batchSize][maxLen]);
+                toClose.add(typeTensor);
+                inputs.put("token_type_ids", typeTensor);
+            }
+            if (expectedInputs.contains("image_features")) {
+                OnnxTensor imgTensor = createEmptyFeaturesTensor(handle.env);
+                toClose.add(imgTensor);
+                inputs.put("image_features", imgTensor);
+            }
+            if (expectedInputs.contains("video_features")) {
+                OnnxTensor vidTensor = createEmptyFeaturesTensor(handle.env);
+                toClose.add(vidTensor);
+                inputs.put("video_features", vidTensor);
+            }
+            if (expectedInputs.contains("audio_features")) {
+                OnnxTensor audTensor = createEmptyFeaturesTensor(handle.env);
+                toClose.add(audTensor);
+                inputs.put("audio_features", audTensor);
+            }
+
+            try (OrtSession.Result result = handle.session.run(inputs)) {
+                OnnxValue outputValue = selectOutput(result);
+                Object raw = outputValue.getValue();
+
+                List<float[]> vectors = new java.util.ArrayList<>(batchSize);
+                if (raw instanceof float[][] pooled) {
+                    for (int i = 0; i < batchSize; i++) {
+                        vectors.add(truncateAndNormalize(pooled[i], dimensions));
+                    }
+                    return vectors;
+                }
+                if (raw instanceof float[][][] hiddenStates) {
+                    for (int i = 0; i < batchSize; i++) {
+                        vectors.add(poolTruncateAndNormalize(hiddenStates[i], paddedMasks[i], dimensions));
+                    }
+                    return vectors;
+                }
+                throw new IllegalStateException("Unsupported ONNX batch output tensor type: "
+                        + (raw == null ? "null" : raw.getClass().getName()));
+            }
+        } finally {
+            for (OnnxTensor t : toClose) {
+                t.close();
+            }
+        }
+    }
+
+    private OrtSession createSessionWithFallback(OrtEnvironment env, Path modelPath) throws OrtException {
+        if (executionMode == UserSettings.ExecutionMode.AUTO) {
+            String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+            if (os.contains("mac")) {
+                OrtSession coreMl = tryCreateAcceleratedSession(env, modelPath, "CoreML", OrtSession.SessionOptions::addCoreML);
+                if (coreMl != null) {
+                    return coreMl;
+                }
+            } else if (os.contains("win")) {
+                OrtSession dml = tryCreateAcceleratedSession(env, modelPath, "DirectML", opts -> opts.addDirectML(0));
+                if (dml != null) {
+                    return dml;
+                }
+                OrtSession cuda = tryCreateAcceleratedSession(env, modelPath, "CUDA", opts -> opts.addCUDA(0));
+                if (cuda != null) {
+                    return cuda;
+                }
+            } else {
+                OrtSession cuda = tryCreateAcceleratedSession(env, modelPath, "CUDA", opts -> opts.addCUDA(0));
+                if (cuda != null) {
+                    return cuda;
+                }
+            }
+        }
+
+        try (OrtSession.SessionOptions cpuOptions = createCpuSessionOptions()) {
+            OrtSession session = env.createSession(modelPath.toString(), cpuOptions);
+            updateActiveProvider("CPU");
+            LOGGER.info("Loaded {} using CPU execution provider", modelPath.getFileName());
+            return session;
+        }
+    }
+
+    @FunctionalInterface
+    private interface ProviderConfigurator {
+        void configure(OrtSession.SessionOptions options) throws OrtException;
+    }
+
+    private OrtSession tryCreateAcceleratedSession(
+            OrtEnvironment env,
+            Path modelPath,
+            String providerName,
+            ProviderConfigurator configurator
+    ) {
+        try (OrtSession.SessionOptions options = createCpuSessionOptions()) {
+            configurator.configure(options);
+            OrtSession session = env.createSession(modelPath.toString(), options);
+            updateActiveProvider(providerName);
+            LOGGER.info("Loaded {} using {} hardware acceleration", modelPath.getFileName(), providerName);
+            return session;
+        } catch (Throwable t) {
+            LOGGER.info("{} execution provider unavailable for {} ({}); falling back to CPU.",
+                    providerName, modelPath.getFileName(), t.getMessage());
+            return null;
+        }
+    }
+
+    private OrtSession.SessionOptions createCpuSessionOptions() throws OrtException {
+        OrtSession.SessionOptions options = new OrtSession.SessionOptions();
+        options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
+        int threads = cpuUsageProfile.computeThreadCount(Runtime.getRuntime().availableProcessors());
+        options.setIntraOpNumThreads(threads);
+        return options;
     }
 
     private float[] runMultimodalImageEmbedding(TextEncoderHandle handle, float[][] imageFeatures)
@@ -555,6 +786,54 @@ public class EmbeddingGemma2Service implements EmbeddingService {
 
     private static OnnxTensor createEmptyFeaturesTensor(OrtEnvironment env) throws OrtException {
         return OnnxTensor.createTensor(env, FloatBuffer.allocate(0), new long[]{0, BACKBONE_FEATURE_DIM});
+    }
+
+    private List<float[][]> runVisionBatchEncoder(VisionEncoderHandle handle, List<BufferedImage> frames)
+            throws OrtException {
+        int batchSize = frames.size();
+        float[][][] batchPixels = new float[batchSize][][];
+        long[][][] batchPositions = new long[batchSize][][];
+        for (int i = 0; i < batchSize; i++) {
+            ImagePreprocessor.PatchifiedImage patchified = ImagePreprocessor.toPatchTensors(
+                    frames.get(i), handle.height, handle.width);
+            batchPixels[i] = patchified.pixelValues()[0];
+            batchPositions[i] = patchified.pixelPositionIds()[0];
+        }
+
+        try (OnnxTensor pixelTensor = OnnxTensor.createTensor(handle.env, batchPixels);
+             OnnxTensor posTensor = OnnxTensor.createTensor(handle.env, batchPositions)) {
+
+            Map<String, OnnxTensor> inputs = new HashMap<>();
+            inputs.put(handle.inputName, pixelTensor);
+            if (handle.session.getInputNames().contains("pixel_position_ids")) {
+                inputs.put("pixel_position_ids", posTensor);
+            }
+
+            try (OrtSession.Result result = handle.session.run(inputs)) {
+                OnnxValue outputValue = result.get("image_features").orElseGet(() -> result.get(0));
+                Object raw = outputValue.getValue();
+
+                if (raw instanceof float[][][] features3d && features3d.length == batchSize) {
+                    List<float[][]> perFrame = new java.util.ArrayList<>(batchSize);
+                    for (int i = 0; i < batchSize; i++) {
+                        perFrame.add(features3d[i]);
+                    }
+                    return perFrame;
+                }
+                if (raw instanceof float[][] features2d && features2d.length % batchSize == 0) {
+                    int tokensPerFrame = features2d.length / batchSize;
+                    List<float[][]> perFrame = new java.util.ArrayList<>(batchSize);
+                    for (int i = 0; i < batchSize; i++) {
+                        float[][] slice = new float[tokensPerFrame][];
+                        System.arraycopy(features2d, i * tokensPerFrame, slice, 0, tokensPerFrame);
+                        perFrame.add(slice);
+                    }
+                    return perFrame;
+                }
+                throw new OrtException("Unexpected batched vision output shape: "
+                        + (raw == null ? "null" : raw.getClass().getName()));
+            }
+        }
     }
 
     private float[][] runVisionEncoder(VisionEncoderHandle handle, BufferedImage image) throws OrtException {

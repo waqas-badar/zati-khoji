@@ -43,6 +43,19 @@ public interface EmbeddingService extends AutoCloseable {
     }
 
     /**
+     * Generates vector embeddings for a batch of text document chunks.
+     * Implementations backed by ONNX Runtime can override this for higher CPU throughput.
+     */
+    default List<float[]> embedDocumentsBatch(List<String> titles, List<String> contents) {
+        List<float[]> results = new java.util.ArrayList<>(contents.size());
+        for (int i = 0; i < contents.size(); i++) {
+            String title = (titles != null && i < titles.size()) ? titles.get(i) : null;
+            results.add(embedDocument(title, contents.get(i)));
+        }
+        return results;
+    }
+
+    /**
      * Returns {@code true} if this service can natively embed images into the same vector space.
      */
     default boolean supportsVision() {
@@ -97,6 +110,13 @@ public interface EmbeddingService extends AutoCloseable {
      */
     default float maxSemanticCosineDrop() {
         return 0.40f;
+    }
+
+    /**
+     * Human-readable name of the active ONNX execution provider (e.g. {@code "CPU"}, {@code "CoreML"}, {@code "DirectML"}).
+     */
+    default String activeExecutionProvider() {
+        return "CPU";
     }
 
     @Override

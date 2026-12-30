@@ -15,7 +15,10 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Safe directory and whole-drive file scanner backed by {@link Files#walkFileTree}.
@@ -25,6 +28,16 @@ import java.util.function.BooleanSupplier;
 public class FileScanner {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(FileScanner.class);
+    private static final long SCAN_PROGRESS_INTERVAL_NANOS = 150_000_000L; // 150 ms
+
+    public record SkippedOversizedFile(Path filePath, long fileSizeBytes, long maxAllowedBytes) {
+    }
+
+    public record ScanResult(List<FileMetadata> files, List<SkippedOversizedFile> skippedOversized) {
+    }
+
+    public record ScanProgress(int directoriesVisited, int filesFound, int oversizedSkipped, Path currentDirectory) {
+    }
 
     public List<FileMetadata> scan(Path rootPath, IngestionConfig config) throws IOException {
         return scan(rootPath, config, () -> false);
@@ -32,6 +45,20 @@ public class FileScanner {
 
     public List<FileMetadata> scan(Path rootPath, IngestionConfig config, BooleanSupplier isCancelled)
             throws IOException {
+        return scanWithDetails(rootPath, config, isCancelled, null).files();
+    }
+
+    public ScanResult scanWithDetails(Path rootPath, IngestionConfig config, BooleanSupplier isCancelled)
+            throws IOException {
+        return scanWithDetails(rootPath, config, isCancelled, null);
+    }
+
+    public ScanResult scanWithDetails(
+            Path rootPath,
+            IngestionConfig config,
+            BooleanSupplier isCancelled,
+            Consumer<ScanProgress> scanProgressCallback
+    ) throws IOException {
         Objects.requireNonNull(rootPath, "rootPath must not be null");
         Objects.requireNonNull(config, "config must not be null");
         Objects.requireNonNull(isCancelled, "isCancelled must not be null");
@@ -42,6 +69,9 @@ public class FileScanner {
         }
 
         List<FileMetadata> discovered = new ArrayList<>();
+        List<SkippedOversizedFile> skippedOversized = new ArrayList<>();
+        AtomicInteger dirsVisited = new AtomicInteger(0);
+        AtomicLong lastReportNanos = new AtomicLong(0L);
 
         Files.walkFileTree(
                 normalizedRoot,
@@ -60,6 +90,15 @@ public class FileScanner {
                                 return FileVisitResult.SKIP_SUBTREE;
                             }
                         }
+                        int dirs = dirsVisited.incrementAndGet();
+                        if (scanProgressCallback != null) {
+                            long now = System.nanoTime();
+                            if (now - lastReportNanos.get() >= SCAN_PROGRESS_INTERVAL_NANOS) {
+                                lastReportNanos.set(now);
+                                scanProgressCallback.accept(new ScanProgress(
+                                        dirs, discovered.size(), skippedOversized.size(), dir));
+                            }
+                        }
                         return FileVisitResult.CONTINUE;
                     }
 
@@ -75,8 +114,12 @@ public class FileScanner {
                         if (fileName == null || !config.isExtensionSupported(fileName.toString())) {
                             return FileVisitResult.CONTINUE;
                         }
-                        if (attrs.size() > config.maxFileSizeFor(fileName.toString())) {
-                            LOGGER.debug("Skipping oversized file ({} bytes): {}", attrs.size(), file);
+                        long maxAllowed = config.maxFileSizeFor(fileName.toString());
+                        if (attrs.size() > maxAllowed) {
+                            LOGGER.info("Skipping oversized file ({} bytes > {} byte limit): {}",
+                                    attrs.size(), maxAllowed, file);
+                            skippedOversized.add(new SkippedOversizedFile(
+                                    file.toAbsolutePath().normalize(), attrs.size(), maxAllowed));
                             return FileVisitResult.CONTINUE;
                         }
 
@@ -112,6 +155,11 @@ public class FileScanner {
                 }
         );
 
-        return discovered;
+        if (scanProgressCallback != null && !isCancelled.getAsBoolean()) {
+            scanProgressCallback.accept(new ScanProgress(
+                    dirsVisited.get(), discovered.size(), skippedOversized.size(), normalizedRoot));
+        }
+
+        return new ScanResult(List.copyOf(discovered), List.copyOf(skippedOversized));
     }
 }

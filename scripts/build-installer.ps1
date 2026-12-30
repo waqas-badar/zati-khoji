@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds a standalone native Windows bundle or installer for Zati-Khoji 0.1.1 using jpackage.
+    Builds a standalone native Windows bundle or installer for Zati-Khoji 0.2.0 using jpackage.
 .DESCRIPTION
     Bundles a self-contained Java runtime (no Java installation required on end-user machines).
     For public releases, set $env:JAVA_HOME to an Eclipse Temurin (OpenJDK) installation.
@@ -38,7 +38,7 @@ if ($versionOutput -match "Java\(TM\) SE Runtime") {
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $projectRoot
 try {
-    Write-Host "==> Packaging Zati-Khoji 0.1.1 JAR and runtime dependencies..."
+    Write-Host "==> Packaging Zati-Khoji 0.2.0 JAR and runtime dependencies..."
     $ErrorActionPreference = "Continue"
     & .\mvnw.cmd package -DskipTests
     $mvnExit = $LASTEXITCODE
@@ -46,7 +46,7 @@ try {
     if ($mvnExit -ne 0) { throw "Maven package failed." }
 
     $inputDir = Join-Path $projectRoot "target\jpackage-input"
-    $mainJar = "zati-khoji-0.1.1.jar"
+    $mainJar = "zati-khoji-0.2.0.jar"
     Copy-Item -Path (Join-Path $projectRoot "target\$mainJar") -Destination $inputDir -Force
 
     # Wrap 256x256 PNG into a valid Windows .ico file (PNG-in-ICO format)
@@ -92,7 +92,7 @@ try {
     $argsList = @(
         "--type", $Type,
         "--name", "Zati-Khoji",
-        "--app-version", "0.1.1",
+        "--app-version", "0.2.0",
         "--vendor", "Zati Khoji Open Source",
         "--description", "100% local, privacy-first multimodal desktop file search",
         "--input", $inputDir,

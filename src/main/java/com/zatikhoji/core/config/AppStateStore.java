@@ -29,6 +29,13 @@ public class AppStateStore {
     private static final String WATCHED_ROOTS_FILE = "watched-roots.txt";
     private static final String PREFERENCES_FILE = "preferences.properties";
     private static final String PREF_CHECK_UPDATES_ON_STARTUP = "updates.checkOnStartup";
+    private static final String PREF_EXECUTION_MODE = "performance.executionMode";
+    private static final String PREF_CPU_PROFILE = "performance.cpuProfile";
+    private static final String PREF_RELEVANCE_STRICTNESS = "search.relevanceStrictness";
+    private static final String PREF_MAX_SEARCH_RESULTS = "search.maxResults";
+    private static final String PREF_MAX_IMAGE_MB = "limits.maxImageSizeMb";
+    private static final String PREF_MAX_WORD_MB = "limits.maxWordSizeMb";
+    private static final String PREF_MAX_PPT_MB = "limits.maxPresentationSizeMb";
 
     private final Path baseDir;
 
@@ -70,20 +77,51 @@ public class AppStateStore {
     }
 
     public synchronized boolean isCheckUpdatesOnStartup() {
+        return loadSettings().checkUpdatesOnStartup();
+    }
+
+    public synchronized void setCheckUpdatesOnStartup(boolean enabled) throws IOException {
+        UserSettings current = loadSettings();
+        saveSettings(new UserSettings(
+                current.executionMode(),
+                current.cpuUsageProfile(),
+                current.relevanceStrictness(),
+                current.maxImageSizeMb(),
+                current.maxWordSizeMb(),
+                current.maxPresentationSizeMb(),
+                enabled,
+                current.maxSearchResults()
+        ));
+    }
+
+    public synchronized UserSettings loadSettings() {
         Path prefsFile = getPreferencesFile();
         if (!Files.isRegularFile(prefsFile)) {
-            return false;
+            return UserSettings.defaults();
         }
         Properties props = new Properties();
         try (InputStream in = Files.newInputStream(prefsFile)) {
             props.load(in);
-            return Boolean.parseBoolean(props.getProperty(PREF_CHECK_UPDATES_ON_STARTUP, "false"));
+            return new UserSettings(
+                    parseEnum(UserSettings.ExecutionMode.class, props.getProperty(PREF_EXECUTION_MODE),
+                            UserSettings.ExecutionMode.AUTO),
+                    parseEnum(UserSettings.CpuUsageProfile.class, props.getProperty(PREF_CPU_PROFILE),
+                            UserSettings.CpuUsageProfile.BALANCED),
+                    parseEnum(UserSettings.RelevanceStrictness.class, props.getProperty(PREF_RELEVANCE_STRICTNESS),
+                            UserSettings.RelevanceStrictness.BALANCED),
+                    parseInt(props.getProperty(PREF_MAX_IMAGE_MB), UserSettings.DEFAULT_MAX_IMAGE_MB),
+                    parseInt(props.getProperty(PREF_MAX_WORD_MB), UserSettings.DEFAULT_MAX_WORD_MB),
+                    parseInt(props.getProperty(PREF_MAX_PPT_MB), UserSettings.DEFAULT_MAX_PRESENTATION_MB),
+                    Boolean.parseBoolean(props.getProperty(PREF_CHECK_UPDATES_ON_STARTUP, "false")),
+                    parseInt(props.getProperty(PREF_MAX_SEARCH_RESULTS), UserSettings.DEFAULT_MAX_SEARCH_RESULTS)
+            );
         } catch (IOException e) {
-            return false;
+            return UserSettings.defaults();
         }
     }
 
-    public synchronized void setCheckUpdatesOnStartup(boolean enabled) throws IOException {
+    public synchronized void saveSettings(UserSettings settings) throws IOException {
+        Objects.requireNonNull(settings, "settings must not be null");
         Files.createDirectories(baseDir);
         Path prefsFile = getPreferencesFile();
         Properties props = new Properties();
@@ -93,9 +131,38 @@ public class AppStateStore {
             } catch (IOException ignored) {
             }
         }
-        props.setProperty(PREF_CHECK_UPDATES_ON_STARTUP, Boolean.toString(enabled));
+        props.setProperty(PREF_EXECUTION_MODE, settings.executionMode().name());
+        props.setProperty(PREF_CPU_PROFILE, settings.cpuUsageProfile().name());
+        props.setProperty(PREF_RELEVANCE_STRICTNESS, settings.relevanceStrictness().name());
+        props.setProperty(PREF_MAX_IMAGE_MB, Integer.toString(settings.maxImageSizeMb()));
+        props.setProperty(PREF_MAX_WORD_MB, Integer.toString(settings.maxWordSizeMb()));
+        props.setProperty(PREF_MAX_PPT_MB, Integer.toString(settings.maxPresentationSizeMb()));
+        props.setProperty(PREF_CHECK_UPDATES_ON_STARTUP, Boolean.toString(settings.checkUpdatesOnStartup()));
+        props.setProperty(PREF_MAX_SEARCH_RESULTS, Integer.toString(settings.maxSearchResults()));
         try (OutputStream out = Files.newOutputStream(prefsFile)) {
             props.store(out, "Zati-Khoji User Preferences");
+        }
+    }
+
+    private static <E extends Enum<E>> E parseEnum(Class<E> type, String value, E fallback) {
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
+        try {
+            return Enum.valueOf(type, value.trim());
+        } catch (IllegalArgumentException e) {
+            return fallback;
+        }
+    }
+
+    private static int parseInt(String value, int fallback) {
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
         }
     }
 

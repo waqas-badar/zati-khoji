@@ -22,8 +22,28 @@ public record DocumentChunk(
         ChunkModality modality,
         BufferedImage imageContent,
         float[] audioPcm16k,
-        List<BufferedImage> videoFrames
+        List<BufferedImage> videoFrames,
+        double progressHint
 ) {
+
+    public DocumentChunk(
+            String chunkId,
+            Path filePath,
+            Path rootPath,
+            String content,
+            int chunkIndex,
+            long fileSize,
+            long lastModifiedMillis,
+            String sha256Hash,
+            String locationLabel,
+            ChunkModality modality,
+            BufferedImage imageContent,
+            float[] audioPcm16k,
+            List<BufferedImage> videoFrames
+    ) {
+        this(chunkId, filePath, rootPath, content, chunkIndex, fileSize, lastModifiedMillis, sha256Hash,
+                locationLabel, modality, imageContent, audioPcm16k, videoFrames, -1.0);
+    }
 
     public DocumentChunk(
             String chunkId,
@@ -36,7 +56,7 @@ public record DocumentChunk(
             String sha256Hash
     ) {
         this(chunkId, filePath, rootPath, content, chunkIndex, fileSize, lastModifiedMillis, sha256Hash,
-                null, ChunkModality.TEXT, null, null, null);
+                null, ChunkModality.TEXT, null, null, null, -1.0);
     }
 
     public DocumentChunk(
@@ -51,7 +71,7 @@ public record DocumentChunk(
             String locationLabel
     ) {
         this(chunkId, filePath, rootPath, content, chunkIndex, fileSize, lastModifiedMillis, sha256Hash,
-                locationLabel, ChunkModality.TEXT, null, null, null);
+                locationLabel, ChunkModality.TEXT, null, null, null, -1.0);
     }
 
     public DocumentChunk(
@@ -68,7 +88,7 @@ public record DocumentChunk(
             BufferedImage imageContent
     ) {
         this(chunkId, filePath, rootPath, content, chunkIndex, fileSize, lastModifiedMillis, sha256Hash,
-                locationLabel, modality, imageContent, null, null);
+                locationLabel, modality, imageContent, null, null, -1.0);
     }
 
     public DocumentChunk {
@@ -96,5 +116,12 @@ public record DocumentChunk(
         if (videoFrames != null) {
             videoFrames = List.copyOf(videoFrames);
         }
+    }
+
+    public DocumentChunk withProgressHint(double hint) {
+        return new DocumentChunk(
+                chunkId, filePath, rootPath, content, chunkIndex, fileSize, lastModifiedMillis,
+                sha256Hash, locationLabel, modality, imageContent, audioPcm16k, videoFrames, hint
+        );
     }
 }

@@ -1,0 +1,207 @@
+name: Build & Release Cross-Platform Packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Eclipse Temurin 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Run unit tests
+        shell: pwsh
+        run: .\mvnw.cmd test
+
+      - name: Build standalone Windows app-image
+        shell: pwsh
+        run: .\scripts\build-installer.ps1 -Type app-image
+
+      - name: Package Windows ZIP
+        shell: pwsh
+        run: |
+          [xml]$pom = Get-Content pom.xml
+          $ver = $pom.project.version
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path target\installer\* -DestinationPath "dist\Zati-Khoji-$ver-windows-x64.zip" -Force
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zati-khoji-windows-x64
+          path: dist/*.zip
+
+  build-macos-arm64:
+    name: macOS (Apple Silicon)
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Eclipse Temurin 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build JAR & stage dependencies
+        run: |
+          chmod +x ./mvnw
+          ./mvnw package -DskipTests
+
+      - name: Generate .icns icon and package DMG
+        run: |
+          APP_VER=$(./mvnw help:evaluate -Dexpression=project.version -q -DforceStdout)
+          MAIN_JAR="zati-khoji-${APP_VER}.jar"
+          cp "target/${MAIN_JAR}" "target/jpackage-input/${MAIN_JAR}"
+
+          PNG_ICON="src/main/resources/com/zatikhoji/ui/app-icon.png"
+          ICONSET="target/zati-khoji.iconset"
+          ICNS="target/zati-khoji.icns"
+          mkdir -p "$ICONSET"
+          sips -z 16 16     "$PNG_ICON" --out "$ICONSET/icon_16x16.png"      >/dev/null
+          sips -z 32 32     "$PNG_ICON" --out "$ICONSET/icon_16x16@2x.png"   >/dev/null
+          sips -z 32 32     "$PNG_ICON" --out "$ICONSET/icon_32x32.png"      >/dev/null
+          sips -z 64 64     "$PNG_ICON" --out "$ICONSET/icon_32x32@2x.png"   >/dev/null
+          sips -z 128 128   "$PNG_ICON" --out "$ICONSET/icon_128x128.png"    >/dev/null
+          sips -z 256 256   "$PNG_ICON" --out "$ICONSET/icon_128x128@2x.png" >/dev/null
+          sips -z 256 256   "$PNG_ICON" --out "$ICONSET/icon_256x256.png"    >/dev/null
+          sips -z 512 512   "$PNG_ICON" --out "$ICONSET/icon_256x256@2x.png" >/dev/null
+          sips -z 512 512   "$PNG_ICON" --out "$ICONSET/icon_512x512.png"    >/dev/null
+          sips -z 1024 1024 "$PNG_ICON" --out "$ICONSET/icon_512x512@2x.png" >/dev/null
+          iconutil -c icns "$ICONSET" -o "$ICNS"
+
+          mkdir -p target/installer dist
+          jpackage \
+            --type dmg \
+            --name "Zati-Khoji" \
+            --app-version "$APP_VER" \
+            --vendor "Zati Khoji Open Source" \
+            --description "100% local, privacy-first multimodal desktop file search" \
+            --input target/jpackage-input \
+            --main-jar "$MAIN_JAR" \
+            --main-class com.zatikhoji.Launcher \
+            --icon "$ICNS" \
+            --dest target/installer \
+            --java-options "--enable-native-access=ALL-UNNAMED"
+
+          DMG_FILE=$(ls target/installer/*.dmg | head -n 1)
+          mv "$DMG_FILE" "dist/Zati-Khoji-${APP_VER}-macos-arm64.dmg"
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zati-khoji-macos-arm64
+          path: dist/*.dmg
+
+  build-linux:
+    name: Linux (x64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Eclipse Temurin 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Install Linux packaging tools
+        run: sudo apt-get update && sudo apt-get install -y fakeroot binutils
+
+      - name: Build JAR & stage dependencies
+        run: |
+          chmod +x ./mvnw
+          ./mvnw package -DskipTests
+
+      - name: Package Linux DEB and portable tar.gz
+        run: |
+          APP_VER=$(./mvnw help:evaluate -Dexpression=project.version -q -DforceStdout)
+          MAIN_JAR="zati-khoji-${APP_VER}.jar"
+          cp "target/${MAIN_JAR}" "target/jpackage-input/${MAIN_JAR}"
+
+          mkdir -p target/installer-deb target/installer-img dist
+
+          jpackage \
+            --type deb \
+            --name "Zati-Khoji" \
+            --linux-package-name "zati-khoji" \
+            --app-version "$APP_VER" \
+            --vendor "Zati Khoji Open Source" \
+            --description "100% local, privacy-first multimodal desktop file search" \
+            --input target/jpackage-input \
+            --main-jar "$MAIN_JAR" \
+            --main-class com.zatikhoji.Launcher \
+            --icon src/main/resources/com/zatikhoji/ui/app-icon.png \
+            --linux-shortcut \
+            --linux-menu-group "Utility" \
+            --dest target/installer-deb \
+            --java-options "--enable-native-access=ALL-UNNAMED"
+
+          DEB_FILE=$(ls target/installer-deb/*.deb | head -n 1)
+          mv "$DEB_FILE" "dist/Zati-Khoji-${APP_VER}-linux-x64.deb"
+
+          jpackage \
+            --type app-image \
+            --name "Zati-Khoji" \
+            --app-version "$APP_VER" \
+            --vendor "Zati Khoji Open Source" \
+            --description "100% local, privacy-first multimodal desktop file search" \
+            --input target/jpackage-input \
+            --main-jar "$MAIN_JAR" \
+            --main-class com.zatikhoji.Launcher \
+            --icon src/main/resources/com/zatikhoji/ui/app-icon.png \
+            --dest target/installer-img \
+            --java-options "--enable-native-access=ALL-UNNAMED"
+
+          cp LICENSE THIRD_PARTY_NOTICES.txt target/installer-img/Zati-Khoji/
+          tar -czf "dist/Zati-Khoji-${APP_VER}-linux-x64.tar.gz" -C target/installer-img Zati-Khoji
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zati-khoji-linux-x64
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+
+  create-release:
+    name: Create Draft GitHub Release
+    needs: [build-windows, build-macos-arm64, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Publish Draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: dist/*

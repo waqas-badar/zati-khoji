@@ -10,6 +10,7 @@ import dev.langchain4j.data.segment.TextSegment;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /**
  * Shared text normalization and chunk-building utilities for {@link ChunkingStrategy} implementations.
@@ -52,6 +53,22 @@ final class TextChunkingHelper {
             String locationLabel,
             String optionalContextPrefix
     ) {
+        emitChunks(target::add, chunkIndexCounter, fileMetadata, config, text, locationLabel, optionalContextPrefix);
+    }
+
+    /**
+     * Splits {@code text} using the configured recursive splitter and streams resulting
+     * {@link DocumentChunk} items to {@code sink}, preserving sequential chunk indices.
+     */
+    static void emitChunks(
+            Consumer<DocumentChunk> sink,
+            AtomicInteger chunkIndexCounter,
+            FileMetadata fileMetadata,
+            IngestionConfig config,
+            String text,
+            String locationLabel,
+            String optionalContextPrefix
+    ) {
         if (text == null || text.isBlank()) {
             return;
         }
@@ -76,7 +93,7 @@ final class TextChunkingHelper {
             }
             int idx = chunkIndexCounter.getAndIncrement();
             String content = prefix.isEmpty() ? segment.text().trim() : prefix + segment.text().trim();
-            target.add(new DocumentChunk(
+            sink.accept(new DocumentChunk(
                     normalizedPathKey + "#" + idx,
                     fileMetadata.filePath(),
                     fileMetadata.rootPath(),
