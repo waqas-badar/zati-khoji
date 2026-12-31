@@ -37,12 +37,17 @@ Traditional desktop search only matches **exact filenames or exact words** — i
 
 ### 1. Multimodal Semantic Search (Offline)
 <p align="center">
-  <img src="docs/demo-search.gif" alt="Zati Khoji Multimodal Search Demo" width="840" />
+  <img src="docs/zati-khoji-search-demo.gif" alt="Zati Khoji Multimodal Semantic Search Demo" width="840" />
 </p>
 
-### 2. Setup Wizard & Live Incremental Indexing
+### 2. Live Directory-Tree Indexing
 <p align="center">
-  <img src="docs/demo-setup-indexing.gif" alt="Zati Khoji Setup and Indexing Demo" width="840" />
+  <img src="docs/zati-khoji-indexing.gif" alt="Zati Khoji Live Directory-Tree Indexing Demo" width="840" />
+</p>
+
+### 3. First Time Run and Setup
+<p align="center">
+  <img src="docs/zati-khoji-setup.gif" alt="Zati Khoji Setup and Settings Demo" width="840" />
 </p>
 
 ---
